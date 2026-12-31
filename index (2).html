@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShopHere Liberia</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f3f5f9;color:#101828}
+header{background:#002868;color:#fff;padding:14px 16px;border-bottom:3px solid #bf0a30;display:flex;justify-content:space-between;align-items:center}header b{font-size:19px}header span{font-size:12px;border:1px solid #ffffff66;border-radius:20px;padding:3px 10px}
+nav{display:flex;position:sticky;top:0;background:#fff;border-bottom:1px solid #e4e7ec;overflow-x:auto;z-index:2}
+nav button{flex:1;background:none;color:#475467;border:0;border-bottom:3px solid transparent;border-radius:0;font-size:14px;padding:12px 8px;white-space:nowrap;margin:0}nav button.on{color:#002868;border-bottom-color:#bf0a30;font-weight:700}
+main{max-width:640px;margin:auto;padding:14px}h2{font-size:20px;margin:4px 0 12px}h3{font-size:16px;margin:18px 0 8px}
+button{font:inherit;font-weight:600;border:1px solid #002868;border-radius:8px;padding:10px 16px;background:#002868;color:#fff;margin:3px 0}button.alt{background:#fff;color:#002868;border-color:#d0d5dd}button:disabled{opacity:.5}
+label{display:block;font-size:14px;font-weight:600;color:#344054}
+input,select{font:inherit;font-weight:400;width:100%;padding:11px;margin:5px 0 12px;border:1px solid #d0d5dd;border-radius:8px;background:#fff;color:inherit}input[type=checkbox]{width:auto}
+.card{background:#fff;border:1px solid #e4e7ec;border-radius:12px;padding:14px;margin-bottom:12px;overflow-wrap:anywhere}.card>b:first-child{display:block;margin-bottom:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}.grid .card{margin:0;min-width:0}
+.pic{width:100%;height:120px;object-fit:cover;border-radius:8px;background:#eef1f7}
+.slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px}.slides img{flex:0 0 100%;height:260px;object-fit:contain;scroll-snap-align:start;min-width:0}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.big{font-size:20px;font-weight:700}.muted{color:#667085;font-size:13px}.warn{background:#fffaeb;border-color:#fedf89;color:#7a2e0e}
+.badge{display:inline-block;background:#eef2ff;color:#002868;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.step{border-left:3px solid #002868;padding:0 0 10px 10px}
+</style></head><body>
+<header><b>ShopHere Liberia</b><span id="who">Welcome</span></header><nav id="nav"></nav><main><div id="msg"></div><div id="main">Loading…</div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const db=supabase.createClient('https://jkowkojfeqrstnfmuzlm.supabase.co','sb_publishable_KH2eA8V0UJzwBlqEcnAhvQ_mQ5RPNPy');
+let me=null,isOwner=false,type='guest',tab='shop',sub='sales',pid=null,cat='All',turn=0,code='';
+const phoneLR=i=>{const p=val(i).replace(/[\s-]/g,'').replace(/^\+?231/,'0');if(!/^0(76|77|88|55)\d{7}$/.test(p))throw new Error('Enter a Liberian mobile number: 10 digits starting 077, 076, 088 or 055.');return p};
+const TABS={guest:[['shop','Shop'],['track','Track order'],['account','Log in']],
+customer:[['shop','Shop'],['orders','My orders'],['track','Track'],['account','Account']],
+business:[['sales','Dashboard'],['orders_b','Orders'],['goods','Goods'],['chats','Chats'],['account','Account']],
+creator:[['creator','My earnings'],['account','Account']],
+owner:[['overview','Overview'],['businesses','Businesses'],['creators','Creators'],['charges','Charges'],['account','Account']]};
+const NAMES={guest:'Welcome',customer:'Customer',business:'Business',creator:'Creator',owner:'App owner'};
+const badge=t=>`<span class="badge">${esc(t)}</span>`;
+const when=d=>new Date(d).toLocaleString('en-GB',{timeZone:'Africa/Monrovia',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const steps=e=>e.map(x=>`<div class="step"><b>${esc(x.status)}</b><div class="muted">${when(x.created_at||x.at)}${x.note?' · '+esc(x.note):''}</div></div>`).join('');
+const $=i=>document.getElementById(i),val=i=>$(i).value.trim(),num=i=>Math.round(+val(i));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const L=n=>'L$'+Math.round(n||0).toLocaleString('en-US');
+const q=async p=>{const {data,error}=await p;if(error)throw error;return data};
+const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
+const field=(id,label,ex='',type='text',value='')=>`<label>${label}<input id="${id}" type="${type}" placeholder="${ex}" value="${esc(value)}"${type==='file'?' accept="image/*"':''}></label>`;
+const select=(id,label,list,pick)=>`<label>${label}<select id="${id}">${list.map(x=>`<option${x===pick?' selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
+const btn=(a,text,id='',cls='')=>`<button class="${cls}" data-a="${a}" data-id="${esc(id)}">${text}</button>`;
+const card=(h,cls='')=>`<div class="card ${cls}">${h}</div>`;
+const stat=(l,v)=>card(`<div class="muted">${l}</div><div class="big">${v}</div>`);
+const say=t=>{$('msg').innerHTML=t?card(esc(t),'warn'):'';if(t)scrollTo(0,0)};
+const need=ok=>{if(!ok)throw new Error('Please fill in everything correctly.')};
+const waNum=p=>p.replace(/\D/g,'').replace(/^0/,'231');
+const areas=async()=>(await q(db.from('areas').select('name').order('name'))).map(a=>a.name);
+
+function shrink(file){return new Promise((ok,no)=>{const im=new Image(),u=URL.createObjectURL(file);im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(ok,'image/jpeg',.7)};im.onerror=()=>no(new Error('A photo could not be read.'));im.src=u})}
+async function upload(bucket,file){const path=`${me.id}/${Date.now()}-${Math.random().toString(36).slice(2,7)}.jpg`;await q(db.storage.from(bucket).upload(path,await shrink(file),{contentType:'image/jpeg'}));return path}
+async function photosFrom(id){const out=[];for(const f of [...$(id).files].slice(0,3))out.push(db.storage.from('product-photos').getPublicUrl(await upload('product-photos',f)).data.publicUrl);return out}
+
+async function draw(){
+  const t=++turn,tabs=TABS[type];
+  if(!tabs.some(x=>x[0]===tab))tab=tabs[0][0];
+  $('who').textContent=NAMES[type];
+  $('nav').innerHTML=tabs.map(([k,l])=>`<button class="${tab===k?'on':''}" data-a="tab" data-id="${k}">${l}</button>`).join('');
+  try{
+    if(['sales','orders_b','goods','chats'].includes(tab))sub=tab;
+    const view={shop,orders,track,account,creator,sales:biz,orders_b:biz,goods:biz,chats:biz,overview:owner,businesses:owner,creators:owner,charges:owner}[tab];
+    const html=await view();if(t===turn)$('main').innerHTML=html;
+  }catch(e){if(t===turn){$('main').innerHTML=card('Could not load. '+btn('again','Try again'));say(e.message)}}
+}
+async function track(){
+  const r=code?await q(db.rpc('track',{p_code:code})):null;
+  return '<h2>Track your order</h2>'+card(field('tc','Tracking number','e.g. SH-1A2B3C4D','text',code)+btn('find','Track'))
+   +(code?(r?card(`<div class="row"><b>${esc(r.item)} × ${r.qty}</b>${badge(r.status)}</div><div class="muted">${esc(r.shop)}</div><br>${steps(r.events||[])}`):card('No order found with that number.','warn')):'');
+}
+async function account(){
+  if(me){const p=await q(db.from('profiles').select('full_name,phone').eq('id',me.id).maybeSingle());
+    return '<h2>My account</h2>'+card(`<div class="muted">${NAMES[type]} account</div><b>${esc(me.email)}</b>`+field('mn','Full name','','text',p?.full_name)+field('mp2','Phone','e.g. 0770000000','tel',p?.phone)+btn('saveMe','Save details')+' '+btn('logout','Log out','','alt'))}
+  return '<h2>Log in</h2>'+card(field('le','Email','e.g. name@gmail.com','email')+field('lp','Password','','password')+btn('login','Log in'))
+   +'<h3>Create an account</h3>'+card('<label>I am a<select id="st"><option value="customer">Customer: I want to buy</option><option value="business">Business owner: I want to sell</option><option value="creator">Content creator: I want to promote</option></select></label>'+field('sn','Full name (as on your ID)','e.g. James T. Kollie')+field('sp','Liberian phone number','e.g. 0770000000','tel')+field('se','Email','e.g. name@gmail.com','email')+field('sw','Password (8 or more)','','password')+btn('signup','Create account'));
+}
+async function shop(){
+  const shops=await q(db.from('public_shops').select('*')),fb=await q(db.from('feedback').select('business_id,stars,body,private').eq('private',false).order('created_at',{ascending:false}));
+  const byId=Object.fromEntries(shops.map(s=>[s.id,s]));
+  const stars=id=>{const a=fb.filter(f=>f.business_id===id);return a.length?' · ★'+(sum(a,f=>f.stars)/a.length).toFixed(1):''};
+  const all=(await q(db.from('products').select('*').order('created_at',{ascending:false}))).filter(p=>byId[p.business_id]);
+  const p=all.find(x=>x.id===pid);
+  if(!p){const cats=['All',...(await q(db.from('categories').select('name'))).map(c=>c.name)],list=all.filter(x=>cat==='All'||x.category===cat);
+    return `<select data-change="cat">${cats.map(c=>`<option${c===cat?' selected':''}>${esc(c)}</option>`).join('')}</select><p class="muted">Delivering around Monrovia only.</p>`
+     +(list.length?'<div class="grid">'+list.map(x=>card(`${x.photos[0]?`<img class="pic" src="${esc(x.photos[0])}" alt="">`:'<div class="pic"></div>'}<b>${esc(x.name)}</b><div class="big">${L(x.price)}</div><div class="muted">${esc(byId[x.business_id].name)}${stars(x.business_id)}<br>${x.stock?x.stock+' left':'Sold out'}</div>${x.stock?btn('open','View',x.id):''}`)).join('')+'</div>':card('No goods here yet.'))}
+  const s=byId[p.business_id],prof=me?await q(db.from('profiles').select('full_name,phone').eq('id',me.id).maybeSingle()):null;
+  const msgs=me?await q(db.from('messages').select('*').eq('business_id',s.id).eq('customer_id',me.id).order('created_at')):[];
+  return btn('back','← Back','','alt')+card((p.photos.length?`<div class="slides">${p.photos.map(u=>`<img src="${esc(u)}" alt="">`).join('')}</div>${p.photos.length>1?'<div class="muted">Swipe to see more photos</div>':''}`:'')+`<div class="row"><b>${esc(p.name)}</b><span class="big">${L(p.price)}</span></div>`+btn('save','♡ Save',p.id,'alt'))
+   +(me?card('<b>Order</b>'+field('q','How many','','number','1')+field('name','Your name','e.g. James Kollie','text',prof?.full_name)+field('phone','Phone','e.g. 0770 000 000','tel',prof?.phone)+select('area','Delivery area',await areas())+field('addr','Street or landmark','e.g. 12th Street')+select('pay','Payment',['Cash on delivery','Mobile Money to business'])+field('code','Promo code (if any)','e.g. MARY10')+(p.promo&&p.discount>0?`<p class="muted">A valid code takes ${p.discount}% off.</p>`:'')+btn('order','Place order',p.id))
+     +card(`<b>Private chat with ${esc(s.name)}</b><p><a href="https://wa.me/${waNum(s.phone)}" target="_blank" rel="noopener">WhatsApp ${esc(s.phone)}</a></p>`+msgs.map(m=>`<p><b>${m.from_business?'Business':'You'}:</b> ${esc(m.body)}</p>`).join('')+field('mt','Message','e.g. Do you have it in black?')+btn('ask','Send',s.id))
+     +card('<b>Leave feedback</b><p class="muted">After you have ordered from this business.</p>'+select('fs','Stars',['5','4','3','2','1'])+field('ft','Your feedback','e.g. Delivery was on time')+'<label><input id="fc" type="checkbox"> Complaint: only the app owner sees it</label><br>'+btn('feedback','Send',s.id))
+     :card('Log in to order or chat. '+btn('tab','Log in','account')))
+   +card('<b>Feedback</b>'+(fb.filter(f=>f.business_id===s.id).slice(0,5).map(f=>`<p>${'★'.repeat(f.stars)} ${esc(f.body)}</p>`).join('')||'<p class="muted">None yet.</p>'));
+}
+
+async function orders(){
+  const o=await q(db.from('orders').select('*').eq('customer_id',me.id).order('created_at',{ascending:false}));
+  const ev=await q(db.from('order_events').select('*').order('id'));
+  return '<h2>My orders</h2>'+(o.map(x=>card(`<div class="row"><b>${esc(x.item)} × ${x.qty}</b>${badge(x.delivery_status)}</div><div class="muted">Tracking number: <b>${esc(x.tracking_code)}</b></div><div class="row"><span>${L(x.total)}</span><span class="muted">${x.cancelled?'':x.paid>=x.total?'Paid':'To pay: '+L(x.total-x.paid)}</span></div><details><summary>Delivery progress</summary><br>${steps(ev.filter(e=>e.order_id===x.id))}</details>`+(['On the way','Delivered'].includes(x.delivery_status)?btn('received','I received my goods',x.id):''))).join('')||card('You have no orders yet.'));
+}
+async function biz(){
+  const b=await q(db.from('businesses').select('*').eq('user_id',me.id).maybeSingle());
+  if(!b)return '<h2>Register your business</h2>'+card('<b>Business details</b><p class="muted">Monrovia only. Only the app owner sees your ID.</p>'+field('bn','Registered business name')+field('br','Business registration number','As on your LBR certificate')+field('tin','Business TIN (9 digits, starts with 5)','e.g. 500000000')+field('bg','Photo of registration certificate','','file')+field('bo','Owner full name (as on ID)')+field('bp','Phone / WhatsApp','e.g. 0770000000','tel')+select('ba','Area',await areas())+field('bl','Exact location','e.g. Red Light, opposite the gas station')+select('bt','ID type',['National ID','Passport',"Driver's licence"])+field('bid','ID number (exactly as on the card)')+field('bi','Photo of the ID','','file')+field('bs','Photo of you at the shop','','file')+field('be','Second person we can call (name and phone)')+btn('applyBiz','Send application'));
+  let head=b.status==='Active'?'':card(`<b>${b.status}</b><br>${esc(b.reason||(b.status==='Waiting'?'The app owner is checking your details.':''))}`,'warn');
+  if(['Waiting','Refused'].includes(b.status))return head;
+  if(b.balance<=0)head+=card('Your goods are hidden until you top up. Pay the app owner by Mobile Money.','warn');
+  head='<h2>'+esc(b.name)+'</h2>'+head;
+  const o=await q(db.from('orders').select('*').eq('business_id',b.id).order('created_at',{ascending:false})),live=o.filter(x=>!x.cancelled);
+  const goods=await q(db.from('products').select('*').eq('business_id',b.id).order('created_at',{ascending:false}));
+  if(sub==='chats'){const m=await q(db.from('messages').select('*').eq('business_id',b.id).order('created_at'));
+    return head+([...new Set(m.map(x=>x.customer_id))].map(c=>card(`<b>${esc(o.find(x=>x.customer_id===c)?.customer_name||'Customer '+c.slice(0,4))}</b>`+m.filter(x=>x.customer_id===c).map(x=>`<p><b>${x.from_business?'You':'Customer'}:</b> ${esc(x.body)}</p>`).join('')+`<input id="r${c}" placeholder="Reply">`+btn('reply','Send',b.id+'|'+c))).join('')||card('No messages yet.'))}
+  if(sub==='goods'){const cats=(await q(db.from('categories').select('name'))).map(c=>c.name),costs=await q(db.from('product_costs').select('*'));
+    return head+(['Active','Paused'].includes(b.status)?card('<b>Add goods</b>'+field('pn','Name')+select('pc','Type',cats)+field('pp','Selling price (L$)','','number')+field('pk','Your cost (L$)','','number')+field('ps','How many','','number')+field('pd','Promo discount %','','number','0')+'<label>Photos (up to 3)<input id="pf" type="file" accept="image/*" multiple></label>'+btn('add','Add to shop',b.id))
+      +goods.map(p=>card(`<b>${esc(p.name)}</b><div class="muted">${L(p.price)} · cost ${L(costs.find(c=>c.product_id===p.id)?.cost)} · ${p.photos.length} photos</div>`+field('s'+p.id,'In stock','','number',p.stock)+field('r'+p.id,'Price (L$)','','number',p.price)+field('d'+p.id,'Discount %','','number',p.discount)+`<label>New photos<input id="f${p.id}" type="file" accept="image/*" multiple></label>`+btn('edit','Save changes',p.id)+' '+btn('promo',p.promo?'Promo on':'Promo off',p.id+'|'+!p.promo,'alt'))).join(''):card('You cannot change goods now.'))}
+  const list=o.map(x=>card(`<div class="row"><b>${esc(x.item)} × ${x.qty}</b>${badge(x.delivery_status)}</div><div class="muted">${esc(x.tracking_code)} · ${when(x.created_at)}<br>${esc(x.customer_name)} · ${esc(x.customer_phone)}<br>${esc(x.area)}, ${esc(x.address)} · ${x.pay_method}</div><div class="big">${L(x.total)}</div>`
+    +(x.cancelled?'':(x.paid<x.total?field('a'+x.id,'Amount received','','number',x.total-x.paid)+btn('paid','Record payment',x.id)+(x.paid?'':' '+btn('cancel','Cancel order',x.id,'alt')):'<p>✅ Paid</p>')
+    +(['Delivered','Received'].includes(x.delivery_status)?'':select('ds'+x.id,'Update delivery',['Confirmed','Packed','On the way','Delivered'].slice(['Placed','Confirmed','Packed','On the way'].indexOf(x.delivery_status)))+field('dn'+x.id,'Note for the customer (optional)','e.g. Rider leaves at 2 pm')+btn('deliver','Update',x.id))))).join('')||card('No orders yet.');
+  if(sub==='orders_b')return head+list;
+  const saves=await q(db.from('saves').select('product_id')),sold={};live.forEach(x=>sold[x.item]=(sold[x.item]||0)+x.qty);
+  const lines=a=>a.map(([n,v])=>`<div class="row"><span>${esc(n)}</span><span>${v}</span></div>`).join('')||'<div class="muted">Nothing yet.</div>';
+  return head+'<div class="grid">'+stat('Total sales',L(sum(live,x=>x.total)))+stat('Money received',L(sum(live,x=>x.paid)))+stat('Customers still owe',L(sum(live,x=>x.total-x.paid)))+stat('Profit on money received',L(sum(live,x=>x.total?x.paid*(x.total-x.cost-x.fee-x.creator_fee)/x.total:0)))+stat('Buyers',new Set(live.map(x=>x.customer_id)).size)+stat('App balance',L(b.balance))+'</div>'
+   +card('<b>Selling fastest</b>'+lines(Object.entries(sold).sort((a,z)=>z[1]-a[1]).slice(0,3)))
+   +card('<b>People are interested in</b>'+lines([...goods].sort((a,z)=>z.views-a.views).slice(0,3).map(p=>[p.name,`${p.views} views, ${saves.filter(s=>s.product_id===p.id).length} saves`])))
+   ;
+}
+
+const wordFor=()=>{const k='shophere-word-'+me.id;let w;try{w=localStorage.getItem(k)}catch(e){}if(!w){w='SH-'+me.id.slice(0,6).toUpperCase();try{localStorage.setItem(k,w)}catch(e){}}return w};
+async function creator(){
+  const c=await q(db.from('creators').select('*').eq('user_id',me.id).maybeSingle()),s=await q(db.from('settings').select('*').single());
+  if(c){if(c.status!=='Approved')return card(`Your application is <b>${c.status}</b>.`);const e=(await q(db.rpc('my_earnings')))[0];
+    return '<h2>My earnings</h2>'+card(`Your promo code<div class="big">${esc(c.code)}</div>`)+'<div class="grid">'+stat('Orders',e.orders_count)+stat('Earned',L(e.earned))+stat('Paid to you',L(e.paid_out))+stat('Still to receive',L(e.earned-e.paid_out))+'</div>'}
+  return '<h2>Creator application</h2>'+card(`<b>Your pages</b><p class="muted">You need ${s.min_followers.toLocaleString('en-US')} followers on Facebook or TikTok.</p>`+card(`First put <b>${wordFor()}</b> in your page bio.`,'warn')+field('cn','Full name')+field('cp','Phone','','tel')+field('fl','Facebook page link')+field('ff','Facebook followers','','number')+field('fi','Screenshot of followers','','file')+field('tl','TikTok page link')+field('tf','TikTok followers','','number')+field('ti','Screenshot of followers','','file')+field('cc','Code you want','e.g. BLESS5')+btn('applyCreator','Send application'));
+}
+
+async function owner(){
+  if(!isOwner)return card('Owner only.');
+  const [bs,os,log,fb,cr,pays,st,cats]=await Promise.all([db.from('businesses').select('*').order('created_at'),db.from('orders').select('*'),db.from('money_log').select('*'),db.from('feedback').select('*').eq('private',true),db.from('creators').select('*'),db.from('creator_payouts').select('*'),db.from('settings').select('*').single(),db.from('categories').select('*').order('name')].map(q));
+  const month=new Date().toISOString().slice(0,7);
+  if(tab==='overview')return '<h2>Overview</h2><div class="grid">'+stat('Fees from sales',L(sum(os,o=>o.fee_taken)))+stat('Monthly fees',L(-sum(log.filter(l=>l.kind==='monthly'),l=>l.amount)))+stat('Businesses',bs.length)+stat('Waiting approval',bs.filter(b=>b.status==='Waiting').length+cr.filter(c=>c.status==='Waiting').length)+stat('Orders',os.filter(o=>!o.cancelled).length)+stat('Complaints',fb.length)+'</div>';
+  if(tab==='charges')return '<h2>Charges</h2>'+card(`<label>Businesses pay<select id="om">${[['sale','Percentage per sale'],['month','Monthly fee only'],['both','Both']].map(([k,l])=>`<option value="${k}"${st.mode===k?' selected':''}>${l}</option>`).join('')}</select></label>`+field('of','Monthly fee (L$)','','number',st.monthly_fee)+field('ov','Creator minimum followers','','number',st.min_followers)+cats.map((c,i)=>`<b>${esc(c.name)}</b>`+field('a'+i,'App %','','number',c.app_pct)+field('c'+i,'Creator %','','number',c.creator_pct)).join('')+btn('settings','Save charges'));
+  if(tab==='businesses')return `<h2>Businesses (${bs.length})</h2>`+(bs.map(b=>{const o=os.filter(x=>x.business_id===b.id&&!x.cancelled),c=fb.filter(f=>f.business_id===b.id),set=(s,l)=>btn('status',l,b.id+'|'+s,'alt')+' ';
+    return card(`<div class="row"><b>${esc(b.name)}</b><i>${b.status}</i></div><div class="muted">${esc(b.owner_name)} · ${esc(b.phone)} · ${esc(b.area)}<br>${o.length} orders · sales ${L(sum(o,x=>x.total))} · balance ${L(b.balance)}</div><details><summary>Details and complaints (${c.length})</summary><p>${esc(b.location)}<br>${esc(b.id_type)} · Reg: ${esc(b.reg_no||'none')}<br>ID number: ${esc(b.id_number||'not given')}<br>TIN: ${esc(b.tin||'not given')}<br>Second contact: ${esc(b.second_contact)}</p>${b.reg_photo?btn('doc','See certificate',b.reg_photo,'alt'):''} ${btn('doc','See ID',b.id_photo,'alt')} ${btn('doc','See shop photo',b.shop_photo,'alt')}<div class="docs"></div>${c.map(f=>`<p>⚠️ ${esc(f.body)} (${f.stars}★)</p>`).join('')}</details>`
+    +`<input id="w${b.id}" placeholder="Reason (needed to pause, restrict, suspend)">`+(b.status==='Waiting'?set('Active','Approve')+set('Refused','Refuse'):(b.status!=='Active'?set('Active','Make active'):'')+set('Paused','Pause')+set('Restricted','Restrict')+set('Suspended','Suspend'))
+    +field('t'+b.id,'Top-up money received (L$)','','number')+btn('topup','Add to balance',b.id)+(st.mode!=='sale'&&!log.some(l=>l.business_id===b.id&&l.kind==='monthly'&&l.note===month)?' '+btn('monthly','Take monthly fee',b.id,'alt'):''),b.status==='Waiting'?'warn':'')}).join('')||card('None yet.'));
+  return '<h2>Creators</h2>'+(cr.map(c=>{const owed=sum(os.filter(o=>o.creator_id===c.id),o=>o.creator_taken)-sum(pays.filter(p=>p.creator_id===c.id),p=>p.amount);
+    return card(`<b>${esc(c.full_name)}</b> · ${esc(c.code)} · ${c.status}<div class="muted">${esc(c.phone)}<br>Bio code: ${esc(c.verify_word)}<br>Facebook ${c.fb_followers||0}: ${esc(c.fb_link)}<br>TikTok ${c.tt_followers||0}: ${esc(c.tt_link)}</div>`
+    +(c.status==='Waiting'?[c.fb_shot&&btn('doc','Facebook screenshot',c.fb_shot,'alt'),c.tt_shot&&btn('doc','TikTok screenshot',c.tt_shot,'alt')].filter(Boolean).join(' ')+`<div class="docs"></div><label><input id="k${c.id}" type="checkbox"> I checked the page, code and followers</label><br>`+btn('creatorYes','Approve',c.id)+' '+btn('creatorNo','Refuse',c.id,'alt')
+    :owed>0?`<p>You owe ${L(owed)}</p>`+btn('payout','I have paid this',c.id+'|'+owed):''))}).join('')||card('None yet.'));
+}
+
+const act={
+  tab:k=>{tab=k;pid=null},again:()=>{},back:()=>{pid=null},
+  find:()=>{code=val('tc').toUpperCase()},
+  received:async id=>{await q(db.rpc('confirm_received',{p_order:+id}));return 'Thank you for confirming.'},
+  deliver:async id=>{await q(db.rpc('set_delivery',{p_order:+id,p_status:val('ds'+id),p_note:val('dn'+id)}));return 'Delivery updated.'},
+  saveMe:async()=>{need(val('mn'));await q(db.from('profiles').update({full_name:val('mn'),phone:phoneLR('mp2')}).eq('id',me.id));return 'Saved.'},
+  open:async id=>{pid=+id;await q(db.rpc('view_product',{p:+id}));scrollTo(0,0)},
+  login:async()=>{const d=await q(db.auth.signInWithPassword({email:val('le'),password:$('lp').value}));await start(d.session);tab=TABS[type][0][0]},
+  signup:async()=>{need(val('sn')&&$('sw').value.length>=8);const phone=phoneLR('sp');const d=await q(db.auth.signUp({email:val('se'),password:$('sw').value,options:{data:{full_name:val('sn'),phone,account_type:val('st')}}}));if(!d.session)return 'Check your email to confirm, then log in.';await start(d.session);tab=TABS[type][0][0]},
+  logout:async()=>{await db.auth.signOut();await start(null);tab='shop';pid=null},
+  save:async id=>{if(!me){tab='account';return}const {error}=await db.from('saves').insert({product_id:+id});if(error&&error.code!=='23505')throw error;return 'Saved.'},
+  order:async id=>{need(num('q')>0&&val('name')&&val('phone')&&val('addr'));await q(db.rpc('place_order',{p_product:+id,p_qty:num('q'),p_name:val('name'),p_phone:phoneLR('phone'),p_area:val('area'),p_address:val('addr'),p_pay:val('pay'),p_code:val('code')}));tab='orders';pid=null;return 'Order placed.'},
+  ask:async id=>{need(val('mt'));await q(db.from('messages').insert({business_id:+id,customer_id:me.id,from_business:false,body:val('mt')}))},
+  reply:async k=>{const [b,c]=k.split('|');need(val('r'+c));await q(db.from('messages').insert({business_id:+b,customer_id:c,from_business:true,body:val('r'+c)}))},
+  feedback:async id=>{need(val('ft'));const {error}=await db.from('feedback').insert({business_id:+id,stars:+val('fs'),body:val('ft'),private:$('fc').checked});if(error)throw new Error('You can send feedback after you have ordered from this business.');return 'Thank you.'},
+  applyBiz:async()=>{need(val('bn')&&val('br')&&val('bo')&&val('bl')&&val('be')&&$('bi').files[0]&&$('bs').files[0]&&$('bg').files[0]);const phone=phoneLR('bp'),tin=val('tin'),id_number=val('bid').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(!/^5\d{8}$/.test(tin))throw new Error('A Liberian TIN has 9 digits and starts with 5.');if(id_number.length<6||id_number.length>15)throw new Error('Check your ID number.');const reg_photo=await upload('private-docs',$('bg').files[0]);const id_photo=await upload('private-docs',$('bi').files[0]),shop_photo=await upload('private-docs',$('bs').files[0]);await q(db.from('businesses').insert({name:val('bn'),owner_name:val('bo'),phone,tin,id_number,reg_photo,area:val('ba'),location:val('bl'),second_contact:val('be'),id_type:val('bt'),id_photo,shop_photo,reg_no:val('br')}));return 'Application sent.'},
+  add:async b=>{need(val('pn')&&num('pp')>0&&val('pk')!==''&&num('pk')>=0&&num('ps')>0);const photos=await photosFrom('pf');const p=await q(db.from('products').insert({business_id:+b,name:val('pn'),category:val('pc'),price:num('pp'),stock:num('ps'),discount:+val('pd')||0,photos}).select().single());await q(db.from('product_costs').insert({product_id:p.id,cost:num('pk')}));return 'Added.'},
+  edit:async id=>{const d={stock:num('s'+id),price:num('r'+id),discount:+val('d'+id)};if($('f'+id).files.length)d.photos=await photosFrom('f'+id);await q(db.from('products').update(d).eq('id',+id));return 'Saved.'},
+  promo:async k=>{const [id,v]=k.split('|');await q(db.from('products').update({promo:v==='true'}).eq('id',+id))},
+  paid:async id=>{await q(db.rpc('record_payment',{p_order:+id,p_amount:num('a'+id)}));return 'Payment saved.'},
+  cancel:async id=>{await q(db.rpc('cancel_order',{p_order:+id}))},
+  applyCreator:async()=>{need(val('cn')&&val('cc'));const d={full_name:val('cn'),phone:phoneLR('cp'),code:val('cc').toUpperCase().replace(/[^A-Z0-9]/g,''),verify_word:wordFor(),fb_link:val('fl')||null,fb_followers:num('ff'),tt_link:val('tl')||null,tt_followers:num('tf')};
+    need($('fi').files[0]||$('ti').files[0]);if($('fi').files[0])d.fb_shot=await upload('private-docs',$('fi').files[0]);if($('ti').files[0])d.tt_shot=await upload('private-docs',$('ti').files[0]);
+    const {error}=await db.from('creators').insert(d);if(error)throw new Error(error.code==='23505'?'That code is taken.':'Check your follower numbers, links and screenshots.');return 'Application sent.'},
+  doc:async(path,el)=>{const d=await q(db.storage.from('private-docs').createSignedUrl(path,600));el.parentElement.querySelector('.docs').insertAdjacentHTML('beforeend',`<img src="${esc(d.signedUrl)}" alt="document" style="max-width:100%">`);return false},
+  status:async k=>{const [id,s]=k.split('|'),why=val('w'+id);if(s!=='Active'&&!why)throw new Error('Write the reason first.');await q(db.from('businesses').update({status:s,reason:s==='Active'?null:why}).eq('id',+id));return 'Updated.'},
+  topup:async id=>{need(num('t'+id)>0);await q(db.rpc('add_credit',{p_business:+id,p_amount:num('t'+id),p_note:'Mobile Money'}));return 'Balance added.'},
+  monthly:async id=>{await q(db.rpc('collect_monthly',{p_business:+id}));return 'Monthly fee taken.'},
+  creatorYes:async id=>{if(!$('k'+id).checked)throw new Error('Tick the box after checking the page.');await q(db.from('creators').update({status:'Approved'}).eq('id',+id))},
+  creatorNo:async id=>{await q(db.from('creators').update({status:'Refused'}).eq('id',+id))},
+  payout:async k=>{const [id,a]=k.split('|');await q(db.from('creator_payouts').insert({creator_id:+id,amount:+a}));return 'Recorded.'},
+  settings:async()=>{await q(db.from('settings').update({mode:val('om'),monthly_fee:num('of'),min_followers:num('ov')}).eq('id',1));const c=await q(db.from('categories').select('*').order('name'));for(let i=0;i<c.length;i++)await q(db.from('categories').update({app_pct:+val('a'+i),creator_pct:+val('c'+i)}).eq('name',c[i].name));return 'Charges saved.'}
+};
+document.addEventListener('click',async e=>{const el=e.target.closest('[data-a]');if(!el||el.disabled)return;el.disabled=true;say('');
+  try{const r=await act[el.dataset.a](el.dataset.id,el);if(r!==false){await draw();if(r)say(r)}}catch(x){say(x.message)}el.disabled=false});
+document.addEventListener('change',e=>{if(e.target.dataset.change==='cat'){cat=e.target.value;draw()}});
+async function start(session){me=session?.user||null;isOwner=false;type='guest';if(me){const data=await q(db.from('profiles').select('role,account_type').eq('id',me.id).maybeSingle());isOwner=data?.role==='owner';type=isOwner?'owner':data?.account_type||'customer'}}
+db.auth.onAuthStateChange((ev,s)=>{if(ev==='SIGNED_IN'||ev==='SIGNED_OUT')setTimeout(async()=>{if((s?.user?.id||null)!==(me?.id||null)){await start(s);draw()}},0)});
+db.auth.getSession().then(async({data})=>{await start(data.session);draw()});
+</script></body></html>
